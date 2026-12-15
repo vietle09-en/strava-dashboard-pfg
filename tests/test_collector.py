@@ -108,8 +108,16 @@ def test_tu_db_sang_tinh_trung_muon(moi_truong):
     assert sum(h.km_hop_le_dong_gop for h in ds) == 9
 
 
-def test_ghi_token_an_toan(tmp_path):
-    f = tmp_path / "athlete_tokens.json"
-    collector.ghi_token(f, [TOKEN])
-    assert collector.doc_token(f)[0]["athlete_name"] == "VĐV A"
-    assert not (tmp_path / "athlete_tokens.json.tmp").exists()
+def test_token_trong_db_lam_moi_chi_cap_nhat_token(moi_truong):
+    from strava_pfg import tokens as token_db
+    g, conn = moi_truong
+    tk = dict(TOKEN, expires_at=0, consent_at="2027-02-01 08:00:00")
+    token_db.luu_ket_noi(conn, tk)
+    lam_moi = FakeResp(200, {"access_token": "A2", "refresh_token": "R2", "expires_at": 10**12})
+    sv = Strava([], {})
+    sv.session.route = lambda m, u, kw: lam_moi if u.endswith("/oauth/token") else FakeResp(200, [])
+    kq = collector.thu_thap(conn, g, sv.client, log=lambda m: None)   # đọc token từ DB
+    assert kq.so_vdv == 1 and kq.loi == []
+    d = token_db.danh_sach(conn)[0]
+    assert (d["access_token"], d["refresh_token"], d["consent_at"]) == ("A2", "R2", "2027-02-01 08:00:00")
+    assert token_db.xoa(conn, 9) and token_db.danh_sach(conn) == []

@@ -50,6 +50,37 @@ CREATE TABLE IF NOT EXISTS webhook_events (
 )
 """
 
+# Sự kiện webhook khác 'create' (sửa, xóa, ngắt kết nối): chỉ để tra cứu, không ghi đè
+# giờ upload gốc trong webhook_events.
+_BANG_WEBHOOK_LOG = """
+CREATE TABLE IF NOT EXISTS webhook_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    object_id TEXT,
+    owner_id TEXT,
+    aspect_type TEXT,
+    object_type TEXT,
+    updates TEXT,
+    event_time TEXT,
+    received_at TEXT
+)
+"""
+
+# Token VĐV (thay file athlete_tokens.json): an toàn khi trang kết nối và collect
+# cùng ghi một lúc.
+_BANG_TOKEN = """
+CREATE TABLE IF NOT EXISTS athlete_tokens (
+    athlete_id TEXT PRIMARY KEY,
+    athlete_name TEXT,
+    access_token TEXT,
+    refresh_token TEXT,
+    expires_at INTEGER,
+    scope TEXT,
+    consent_at TEXT,
+    connected_at TEXT,
+    updated_at TEXT
+)
+"""
+
 # Cột thêm ở bản 2 (thiết kế mục 6.5)
 COT_V2 = {
     "ma_giai": "TEXT",           # giải mà hoạt động thuộc về
@@ -149,6 +180,8 @@ def nang_cap(db_file: Path, backup_dir: Path) -> dict:
         conn.execute("BEGIN")
         conn.execute(_BANG_ACTIVITIES)
         conn.execute(_BANG_WEBHOOK)
+        conn.execute(_BANG_WEBHOOK_LOG)
+        conn.execute(_BANG_TOKEN)
         co = _cac_cot(conn, "activities")
         for ten, kieu in {**_COT_CU, **COT_V2}.items():
             if ten not in co:

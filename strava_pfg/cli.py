@@ -1,6 +1,6 @@
 """Lệnh dòng lệnh: python -m strava_pfg <lệnh>.
 
-Có: tao-giai, xem-giai, nang-cap-db, collect, upload.
+Có: tao-giai, xem-giai, nang-cap-db, collect, upload, run, kiem-tra-vdv, auth-server.
 """
 
 from __future__ import annotations
@@ -57,12 +57,9 @@ def _collect(args, st) -> int:
     cid, secret = os.getenv("STRAVA_CLIENT_ID"), os.getenv("STRAVA_CLIENT_SECRET")
     if not cid or not secret:
         raise RuntimeError("Thiếu STRAVA_CLIENT_ID / STRAVA_CLIENT_SECRET trong .env")
-    tk_file = st.data_dir / "athlete_tokens.json"
-    tokens = collector.doc_token(tk_file)
     conn = db.ket_noi(st.db_file)
     try:
-        kq = collector.thu_thap(conn, g, StravaClient(cid, secret), tokens,
-                                luu_token=lambda: collector.ghi_token(tk_file, tokens))
+        kq = collector.thu_thap(conn, g, StravaClient(cid, secret))
     finally:
         conn.close()
     print(f"\nGiải {g.ma}: {kq.so_vdv} VĐV | mới {kq.moi} | cập nhật {kq.cap_nhat} | "
@@ -78,19 +75,24 @@ def _collect(args, st) -> int:
     return 1 if kq.loi else 0
 
 
-def _upload(args, st) -> int:
-    import json
+def _danh_sach_vdv(g, st):
     from pathlib import Path
 
-    from strava_pfg import bao_cao, members, sheets
+    from strava_pfg import members
 
-    g = giai.giai_hien_tai(st.giai_dir)
     if not g.file_vdv:
         raise RuntimeError(f"Giải {g.ma} chưa khai file_vdv (danh sách VĐV).")
     f_vdv = Path(g.file_vdv)
-    ds_vdv = members.doc_danh_sach(f_vdv if f_vdv.is_absolute() else st.data_dir / f_vdv)
-    tk_file = st.data_dir / "athlete_tokens.json"
-    tokens = json.loads(tk_file.read_text(encoding="utf-8")) if tk_file.exists() else []
+    return members.doc_danh_sach(f_vdv if f_vdv.is_absolute() else st.data_dir / f_vdv)
+
+
+def _upload(args, st) -> int:
+    from pathlib import Path
+
+    from strava_pfg import bao_cao, sheets, tokens as token_db
+
+    g = giai.giai_hien_tai(st.giai_dir)
+    ds_vdv = _danh_sach_vdv(g, st)
     if args.excel:
         dich = sheets.FileExcel(Path(args.excel))
     else:
@@ -103,6 +105,7 @@ def _upload(args, st) -> int:
     conn = db.ket_noi(st.db_file)
     try:
         rows = bao_cao.doc_db(conn, g.ma)
+        tokens = token_db.danh_sach(conn)
     finally:
         conn.close()
     bc = bao_cao.dung_bao_cao(g, rows, ds_vdv, tokens, duyet)
@@ -114,6 +117,67 @@ def _upload(args, st) -> int:
         print(f"Đã ghi {len(tabs)} tab vào Google Sheet {g.google_sheet_id}")
     for e in bc.loi:
         print("CẢNH BÁO:", e)
+    return 0
+
+
+def _run(args, st) -> int:
+    """collect + upload, ghi log vào <data>/logs/run_YYYYMMDD.log (Task Scheduler gọi)."""
+    import contextlib
+    import io
+
+    log_dir = st.data_dir / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    f_log = log_dir / f"run_{datetime.now(giai.VN):%Y%m%d}.log"
+    buf = io.StringIO()
+    rc = 0
+    with contextlib.redirect_stdout(buf):
+        print(f"===== {datetime.now(giai.VN):%Y-%m-%d %H:%M:%S} =====")
+        for ten, ham, a in (("collect", _collect, argparse.Namespace(bat_ke_thoi_gian=False)),
+                            ("upload", _upload, argparse.Namespace(excel=args.excel))):
+            try:
+                rc = max(rc, ham(a, st))
+            except Exception as e:  # ghi log rồi chạy bước sau / báo mã lỗi
+                print(f"LỖI {ten}: {e}")
+                rc = 2
+    text = buf.getvalue()
+    print(text, end="")
+    with open(f_log, "a", encoding="utf-8") as f:
+        f.write(text + "\n")
+    return rc
+
+
+def _kiem_tra_vdv(args, st) -> int:
+    from strava_pfg import bao_cao, tokens as token_db
+
+    g = giai.giai_hien_tai(st.giai_dir)
+    ds_vdv = _danh_sach_vdv(g, st)
+    conn = db.ket_noi(st.db_file)
+    try:
+        tokens = token_db.danh_sach(conn)
+    finally:
+        conn.close()
+    bc = bao_cao.dung_bao_cao(g, [], ds_vdv, tokens, [])
+    perm = bc.tabs["Athlete_Permissions"][1]
+    trung = bc.tabs["Duplicate_Members"][1]
+    print(f"Danh sách: {len(ds_vdv)} dòng | đã kết nối Strava: {len(tokens)} VĐV")
+    if not perm and not trung:
+        print("Tất cả VĐV đã kết nối đủ quyền, danh sách không trùng.")
+        return 0
+    for r in perm:
+        print(f"  - {r[1]} ({r[0] or 'chưa có ID'}, {r[2]}): {r[3]}")
+    for r in trung:
+        print(f"  - TRÙNG DANH SÁCH: {r[2]} ({r[0]}, {r[3]}): {r[5]}")
+    return 1
+
+
+def _auth_server(args, st) -> int:
+    from strava_pfg import auth_server
+
+    app = auth_server.tao_app(st)
+    print(f"Trang kết nối chạy ở http://127.0.0.1:{args.port} (Cloudflare Tunnel trỏ vào đây)")
+    from waitress import serve
+
+    serve(app, host="127.0.0.1", port=args.port)
     return 0
 
 
@@ -145,6 +209,17 @@ def build_parser() -> argparse.ArgumentParser:
     u = sub.add_parser("upload", help="Tính BXH và ghi các tab vào Google Sheet của giải")
     u.add_argument("--excel", help="Xuất ra file .xlsx để xem thử, không ghi Google Sheet")
     u.set_defaults(func=_upload)
+
+    r = sub.add_parser("run", help="collect + upload, ghi log (dùng cho Task Scheduler)")
+    r.add_argument("--excel", help="Xuất ra .xlsx thay vì ghi Google Sheet")
+    r.set_defaults(func=_run)
+
+    k = sub.add_parser("kiem-tra-vdv", help="VĐV chưa kết nối / thiếu quyền / trùng danh sách")
+    k.set_defaults(func=_kiem_tra_vdv)
+
+    a = sub.add_parser("auth-server", help="Chạy trang web kết nối Strava + webhook")
+    a.add_argument("--port", type=int, default=5000)
+    a.set_defaults(func=_auth_server)
     return p
 
 

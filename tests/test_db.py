@@ -42,7 +42,7 @@ def test_nang_cap_db_cu_co_sao_luu_giu_du_lieu(tmp_path):
     assert c.execute("SELECT COUNT(*) FROM webhook_events").fetchone()[0] == 1
     assert c.execute("SELECT has_streams FROM activities WHERE activity_id='1'").fetchone()[0] == 0
     c.close()
-    assert kq["so_dong"] == {"activities": 2, "webhook_events": 1}
+    assert kq["so_dong"] == {"activities": 2, "webhook_events": 1, "webhook_log": 0, "athlete_tokens": 0}
 
 
 def test_nang_cap_lan_hai_khong_lam_gi(tmp_path):

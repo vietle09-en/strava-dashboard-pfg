@@ -10,7 +10,6 @@
 from __future__ import annotations
 
 import json
-import os
 import sqlite3
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -18,7 +17,7 @@ from pathlib import Path
 
 import requests
 
-from strava_pfg import rules
+from strava_pfg import rules, tokens as token_db
 from strava_pfg.canh_bao import HoatDong
 from strava_pfg.giai import VN, Giai, strava_utc_sang_vn
 from strava_pfg.strava_client import HetLuotNgay, LoiStrava, StravaClient, thieu_quyen_doc_an
@@ -37,23 +36,6 @@ class KetQuaThuThap:
     thieu_quyen: list[str] = field(default_factory=list)
     loi: list[str] = field(default_factory=list)
     het_luot_ngay: bool = False
-
-
-# ---------------------------------------------------------------- token VĐV
-def doc_token(path: Path) -> list[dict]:
-    path = Path(path)
-    if not path.exists():
-        raise RuntimeError(f"Không thấy {path}. VĐV cần kết nối Strava qua trang đăng ký.")
-    data = json.loads(path.read_text(encoding="utf-8"))
-    return data if isinstance(data, list) else list(data.values())
-
-
-def ghi_token(path: Path, tokens: list[dict]) -> None:
-    """Ghi an toàn: ghi ra file tạm rồi đổi tên (không làm hỏng file nếu mất điện)."""
-    path = Path(path)
-    tam = path.with_suffix(path.suffix + ".tmp")
-    tam.write_text(json.dumps(tokens, indent=2, ensure_ascii=False), encoding="utf-8")
-    os.replace(tam, path)
 
 
 # ---------------------------------------------------------------- DB
@@ -129,8 +111,10 @@ def luu_hoat_dong(conn: sqlite3.Connection, g: Giai, athlete: dict, act: dict,
     return ("cap_nhat" if cu else "moi"), tai
 
 
-def thu_thap(conn: sqlite3.Connection, g: Giai, client: StravaClient, tokens: list[dict],
-             luu_token=lambda: None, log=print) -> KetQuaThuThap:
+def thu_thap(conn: sqlite3.Connection, g: Giai, client: StravaClient,
+             tokens: list[dict] | None = None, log=print) -> KetQuaThuThap:
+    """Quét mọi VĐV có token trong DB (hoặc danh sách tokens truyền vào)."""
+    tokens = token_db.danh_sach(conn) if tokens is None else tokens
     kq = KetQuaThuThap(so_vdv=len(tokens))
     after = int(g.bat_dau.timestamp()) - 1
     before = int(g.ket_thuc.timestamp()) + 1
@@ -142,7 +126,7 @@ def thu_thap(conn: sqlite3.Connection, g: Giai, client: StravaClient, tokens: li
             kq.thieu_quyen.append(ten)
         try:
             if client.lam_moi_token(tk):
-                luu_token()
+                token_db.cap_nhat_lam_moi(conn, tk)
             for act in client.danh_sach_hoat_dong(tk["access_token"], after, before):
                 if act.get("type") not in g.luat:
                     kq.bo_qua_mon += 1
@@ -163,7 +147,6 @@ def thu_thap(conn: sqlite3.Connection, g: Giai, client: StravaClient, tokens: li
         except (LoiStrava, KeyError, requests.RequestException) as e:
             conn.commit()
             kq.loi.append(f"{ten}: {e}")
-    luu_token()
     return kq
 
 
