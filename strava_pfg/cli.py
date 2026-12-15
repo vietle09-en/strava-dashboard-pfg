@@ -1,7 +1,6 @@
 """Lệnh dòng lệnh: python -m strava_pfg <lệnh>.
 
-Có: tao-giai, xem-giai, nang-cap-db, collect. Các lệnh build/upload/run
-được thêm ở các bước sau.
+Có: tao-giai, xem-giai, nang-cap-db, collect, upload.
 """
 
 from __future__ import annotations
@@ -79,6 +78,45 @@ def _collect(args, st) -> int:
     return 1 if kq.loi else 0
 
 
+def _upload(args, st) -> int:
+    import json
+    from pathlib import Path
+
+    from strava_pfg import bao_cao, members, sheets
+
+    g = giai.giai_hien_tai(st.giai_dir)
+    if not g.file_vdv:
+        raise RuntimeError(f"Giải {g.ma} chưa khai file_vdv (danh sách VĐV).")
+    f_vdv = Path(g.file_vdv)
+    ds_vdv = members.doc_danh_sach(f_vdv if f_vdv.is_absolute() else st.data_dir / f_vdv)
+    tk_file = st.data_dir / "athlete_tokens.json"
+    tokens = json.loads(tk_file.read_text(encoding="utf-8")) if tk_file.exists() else []
+    if args.excel:
+        dich = sheets.FileExcel(Path(args.excel))
+    else:
+        if not g.google_sheet_id:
+            raise RuntimeError(f"Giải {g.ma} chưa khai google_sheet_id.")
+        sa = os.getenv("GOOGLE_SERVICE_ACCOUNT_FILE") or "service_account.json"
+        sa_path = Path(sa) if Path(sa).is_absolute() else st.data_dir / sa
+        dich = sheets.GoogleSheet(g.google_sheet_id, sa_path)
+    duyet = sheets.doc_duyet_tay(dich)
+    conn = db.ket_noi(st.db_file)
+    try:
+        rows = bao_cao.doc_db(conn, g.ma)
+    finally:
+        conn.close()
+    bc = bao_cao.dung_bao_cao(g, rows, ds_vdv, tokens, duyet)
+    tabs = sheets.ghi_bao_cao(dich, bc)
+    if args.excel:
+        dich.luu()
+        print(f"Đã xuất {len(tabs)} tab ra {args.excel}")
+    else:
+        print(f"Đã ghi {len(tabs)} tab vào Google Sheet {g.google_sheet_id}")
+    for e in bc.loi:
+        print("CẢNH BÁO:", e)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="python -m strava_pfg",
                                 description="Strava Dashboard PFG")
@@ -103,6 +141,10 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--bat-ke-thoi-gian", action="store_true",
                    help="Chạy cả khi ngoài thời gian giải (để thử)")
     c.set_defaults(func=_collect)
+
+    u = sub.add_parser("upload", help="Tính BXH và ghi các tab vào Google Sheet của giải")
+    u.add_argument("--excel", help="Xuất ra file .xlsx để xem thử, không ghi Google Sheet")
+    u.set_defaults(func=_upload)
     return p
 
 

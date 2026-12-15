@@ -6,3 +6,4 @@ google-auth-oauthlib
 flask
 python-dotenv
 pytz
+openpyxl

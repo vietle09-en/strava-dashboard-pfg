@@ -50,12 +50,16 @@ class KetQuaLuat:
 
 
 def _nhip(luat: LuatMon, km: float, giay: float) -> float | None:
-    """Pace (phút/km) nếu môn tính theo pace, ngược lại tốc độ (km/h)."""
+    """Pace (phút/km) nếu môn tính theo pace, ngược lại tốc độ (km/h).
+
+    Làm tròn như Strava hiển thị cho VĐV: pace tròn đến giây (13:00,2/km -> 13:00),
+    tốc độ tròn 2 chữ số. Nhờ vậy VĐV thấy 13:00/km trên Strava thì được tính.
+    """
     if km <= _EPS:
         return None
     if luat.theo_pace:
-        return (giay / 60) / km
-    return float("inf") if giay <= 0 else km / (giay / 3600)
+        return round(giay / km) / 60
+    return float("inf") if giay <= 0 else round(km / (giay / 3600), 2)
 
 
 def phan_loai_nhip(luat: LuatMon, km: float, giay: float) -> str:

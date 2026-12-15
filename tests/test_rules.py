@@ -119,3 +119,11 @@ def test_tinh_lai_tu_doan_luu_trong_db():
     doan = [[d.tu_km, d.den_km, d.giay] for d in kq1.doan]
     kq2 = rules.ap_dung_luat(RUN, 4000, 1980, None, "Run", doan_tho=doan)
     assert (kq2.km_hop_le, kq2.km_sai_pace, kq2.co_streams) == (kq1.km_hop_le, kq1.km_sai_pace, True)
+
+
+def test_pace_lam_tron_den_giay_nhu_strava():
+    # 5,05 km trong 3940 giây = 13:00,2/km -> Strava hiện 13:00 -> hợp lệ (ca thật giải 2026)
+    kq = rules.ap_dung_luat(RUN, 5050, 3940, None, "Run")
+    assert kq.trang_thai == "HOP_LE"
+    # 13:01/km -> sai pace
+    assert rules.ap_dung_luat(RUN, 1000, 781, None, "Run").trang_thai == "LOAI"
