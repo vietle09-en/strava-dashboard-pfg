@@ -70,11 +70,23 @@ class LuatMon:
     pace_max: float | None = None
     toc_do_min: float | None = None   # km/h (Ride)
     toc_do_max: float | None = None
+    # Ngưỡng nghi sai GPS: km nhanh phi thực tế -> BTC duyệt tay (tab Duyet_Tay)
+    nghi_gps_pace_duoi: float | None = None    # Run: pace < ngưỡng (phút/km)
+    nghi_gps_toc_do_tren: float | None = None  # Ride: tốc độ > ngưỡng (km/h)
+
+    @property
+    def theo_pace(self) -> bool:
+        return self.pace_min is not None
+
+    def mo_ta(self) -> str:
+        if self.theo_pace:
+            return f"{self.pace_min:g}–{self.pace_max:g} phút/km"
+        return f"{self.toc_do_min:g}–{self.toc_do_max:g} km/h"
 
 
 LUAT_MAC_DINH = {
-    "Run": LuatMon(km_toi_thieu=1, pace_min=4, pace_max=13),
-    "Ride": LuatMon(km_toi_thieu=3, toc_do_min=10, toc_do_max=27),
+    "Run": LuatMon(km_toi_thieu=1, pace_min=4, pace_max=13, nghi_gps_pace_duoi=2.5),
+    "Ride": LuatMon(km_toi_thieu=3, toc_do_min=10, toc_do_max=27, nghi_gps_toc_do_tren=60),
 }
 
 
@@ -95,6 +107,14 @@ def _kiem_tra_luat(mon: str, luat: LuatMon) -> None:
     )
     if lo is None or hi is None or not (0 < lo < hi):
         raise LoiCauHinh(f"[luat.{mon}] cần 0 < {ten}_min < {ten}_max.")
+    if co_pace and luat.nghi_gps_toc_do_tren is not None:
+        raise LoiCauHinh(f"[luat.{mon}] môn tính theo pace dùng nghi_gps_pace_duoi.")
+    if co_toc_do and luat.nghi_gps_pace_duoi is not None:
+        raise LoiCauHinh(f"[luat.{mon}] môn tính theo tốc độ dùng nghi_gps_toc_do_tren.")
+    if luat.nghi_gps_pace_duoi is not None and not (0 < luat.nghi_gps_pace_duoi < lo):
+        raise LoiCauHinh(f"[luat.{mon}] cần 0 < nghi_gps_pace_duoi < pace_min.")
+    if luat.nghi_gps_toc_do_tren is not None and not (luat.nghi_gps_toc_do_tren > hi):
+        raise LoiCauHinh(f"[luat.{mon}] cần nghi_gps_toc_do_tren > toc_do_max.")
 
 
 # ---------------------------------------------------------------- giải
@@ -297,12 +317,12 @@ def tom_tat(g: Giai, goc: Giai | None = None) -> str:
         f"Trùng thiết bị  : cách nhau ≤ {g.trung_cach_phut} phút",
     ]
     for mon, l in g.luat.items():
-        if l.pace_min is not None:
-            dong.append(f"Luật {mon:<10} : ≥ {l.km_toi_thieu:g} km, pace "
-                        f"{l.pace_min:g}–{l.pace_max:g} phút/km")
-        else:
-            dong.append(f"Luật {mon:<10} : ≥ {l.km_toi_thieu:g} km, tốc độ "
-                        f"{l.toc_do_min:g}–{l.toc_do_max:g} km/h")
+        gps = (f"; nghi sai GPS nếu pace < {l.nghi_gps_pace_duoi:g}"
+               if l.nghi_gps_pace_duoi else
+               f"; nghi sai GPS nếu > {l.nghi_gps_toc_do_tren:g} km/h"
+               if l.nghi_gps_toc_do_tren else "")
+        loai = "pace" if l.theo_pace else "tốc độ"
+        dong.append(f"Luật {mon:<10} : ≥ {l.km_toi_thieu:g} km, {loai} {l.mo_ta()}{gps}")
     for mon, he_so in g.ung_ho.items():
         dong.append(f"Ủng hộ {mon:<8} : {he_so:g} đồng/km" if he_so else
                     f"Ủng hộ {mon:<8} : chưa áp dụng")

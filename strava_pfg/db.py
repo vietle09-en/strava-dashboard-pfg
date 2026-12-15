@@ -56,7 +56,12 @@ COT_V2 = {
     "upload_time": "TEXT",       # giờ VN Strava báo tạo hoạt động (webhook)
     "km_hop_le": "REAL",         # km đúng pace (trước xét upload muộn/trùng)
     "km_sai_pace": "REAL",       # km sai pace/tốc độ
-    "has_streams": "INTEGER DEFAULT 0",  # đã tải dữ liệu chi tiết chưa
+    "km_nghi_gps": "REAL",       # km nghi sai GPS, chờ BTC duyệt tay
+    "has_streams": "INTEGER DEFAULT 0",  # có dữ liệu chi tiết (streams) không
+    "streams_ky": "TEXT",        # "km|moving_time" lúc tải streams; đổi -> tải lại
+    "chi_tiet_km": "TEXT",       # JSON [[tu_km, den_km, giay], ...] để tính lại luật
+    "ket_qua_luat": "TEXT",      # HOP_LE | LOAI | CHO_DUYET
+    "ghi_chu_luat": "TEXT",      # ví dụ "Sai pace quy định: 1.2 km không tính"
 }
 
 # Cột cũ có thể thiếu ở DB rất cũ (collector cũ cũng tự thêm các cột này)
